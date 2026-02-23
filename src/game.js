@@ -1,4 +1,4 @@
-import { BOARD_SIZE, CELL_SIZE, PIECE_RADIUS, PLAYER } from './config.js';
+import { BOARD_SIZE, PLAYER } from './config.js';
 
 class GomokuGame {
     constructor(canvas) {
@@ -7,7 +7,18 @@ class GomokuGame {
         this.board = []; // 棋盘状态
         this.currentPlayer = PLAYER.BLACK; // 当前玩家
         this.gameOver = false; // 游戏是否结束
+        this.history = []; // 历史记录栈，用于悔棋
         this.init();
+    }
+
+    // 动态计算格子大小
+    getCellSize() {
+        return this.canvas.width / (BOARD_SIZE + 1);
+    }
+
+    // 动态计算棋子半径
+    getPieceRadius() {
+        return this.getCellSize() * 0.4;
     }
 
     // 初始化游戏
@@ -16,11 +27,14 @@ class GomokuGame {
         this.board = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(0));
         this.currentPlayer = PLAYER.BLACK;
         this.gameOver = false;
+        this.history = []; // 清空历史记录
         this.drawBoard();
     }
 
     // 绘制棋盘
     drawBoard() {
+        const cellSize = this.getCellSize();
+
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
         // 绘制棋盘背景
@@ -34,14 +48,14 @@ class GomokuGame {
         for (let i = 0; i < BOARD_SIZE; i++) {
             // 绘制横线
             this.ctx.beginPath();
-            this.ctx.moveTo(CELL_SIZE, (i + 1) * CELL_SIZE);
-            this.ctx.lineTo(BOARD_SIZE * CELL_SIZE, (i + 1) * CELL_SIZE);
+            this.ctx.moveTo(cellSize, (i + 1) * cellSize);
+            this.ctx.lineTo(BOARD_SIZE * cellSize, (i + 1) * cellSize);
             this.ctx.stroke();
 
             // 绘制竖线
             this.ctx.beginPath();
-            this.ctx.moveTo((i + 1) * CELL_SIZE, CELL_SIZE);
-            this.ctx.lineTo((i + 1) * CELL_SIZE, BOARD_SIZE * CELL_SIZE);
+            this.ctx.moveTo((i + 1) * cellSize, cellSize);
+            this.ctx.lineTo((i + 1) * cellSize, BOARD_SIZE * cellSize);
             this.ctx.stroke();
         }
 
@@ -54,6 +68,7 @@ class GomokuGame {
 
     // 绘制星位（天元和四个角的标记点）
     drawStarPoints() {
+        const cellSize = this.getCellSize();
         const points = [
             [3, 3], [3, 11], [11, 3], [11, 11], [7, 7] // 四个角和天元
         ];
@@ -61,7 +76,7 @@ class GomokuGame {
         this.ctx.fillStyle = '#000';
         points.forEach(([x, y]) => {
             this.ctx.beginPath();
-            this.ctx.arc((x + 1) * CELL_SIZE, (y + 1) * CELL_SIZE, 3, 0, Math.PI * 2);
+            this.ctx.arc((x + 1) * cellSize, (y + 1) * cellSize, 3, 0, Math.PI * 2);
             this.ctx.fill();
         });
     }
@@ -79,12 +94,14 @@ class GomokuGame {
 
     // 绘制棋子
     drawPiece(row, col, player) {
-        const x = (col + 1) * CELL_SIZE;
-        const y = (row + 1) * CELL_SIZE;
+        const cellSize = this.getCellSize();
+        const pieceRadius = this.getPieceRadius();
+        const x = (col + 1) * cellSize;
+        const y = (row + 1) * cellSize;
 
         // 绘制棋子主体
         this.ctx.beginPath();
-        this.ctx.arc(x, y, PIECE_RADIUS, 0, Math.PI * 2);
+        this.ctx.arc(x, y, pieceRadius, 0, Math.PI * 2);
         this.ctx.fillStyle = player === PLAYER.BLACK ? '#000' : '#fff';
         this.ctx.fill();
         this.ctx.strokeStyle = '#000';
@@ -92,7 +109,7 @@ class GomokuGame {
         this.ctx.stroke();
 
         // 添加渐变效果
-        const gradient = this.ctx.createRadialGradient(x - 5, y - 5, 0, x, y, PIECE_RADIUS);
+        const gradient = this.ctx.createRadialGradient(x - 5, y - 5, 0, x, y, pieceRadius);
         if (player === PLAYER.BLACK) {
             gradient.addColorStop(0, '#666');
             gradient.addColorStop(1, '#000');
@@ -108,9 +125,11 @@ class GomokuGame {
     handleClick(x, y) {
         if (this.gameOver) return;
 
+        const cellSize = this.getCellSize();
+
         // 计算点击位置对应的棋盘坐标
-        const col = Math.round(x / CELL_SIZE) - 1;
-        const row = Math.round(y / CELL_SIZE) - 1;
+        const col = Math.round(x / cellSize) - 1;
+        const row = Math.round(y / cellSize) - 1;
 
         // 检查坐标是否有效
         if (row < 0 || row >= BOARD_SIZE || col < 0 || col >= BOARD_SIZE) {
@@ -121,6 +140,13 @@ class GomokuGame {
         if (this.board[row][col] !== 0) {
             return;
         }
+
+        // 保存当前状态到历史记录
+        this.history.push({
+            board: this.board.map(row => [...row]), // 深拷贝棋盘
+            player: this.currentPlayer,
+            position: { row, col }
+        });
 
         // 放置棋子
         this.board[row][col] = this.currentPlayer;
@@ -197,6 +223,28 @@ class GomokuGame {
             }
         }
         return true;
+    }
+
+    // 悔棋功能
+    undo() {
+        if (this.history.length === 0) {
+            return false; // 没有可以悔棋的步骤
+        }
+
+        // 恢复上一步的状态
+        const lastState = this.history.pop();
+        this.board = lastState.board;
+        this.currentPlayer = lastState.player;
+        this.gameOver = false;
+
+        // 重新绘制棋盘
+        this.drawBoard();
+        return true;
+    }
+
+    // 检查是否可以悔棋
+    canUndo() {
+        return this.history.length > 0;
     }
 
     // 重置游戏
